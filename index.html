@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#032810">
+<title>Natijalar — Sherov School</title>
+<link rel="icon" href="brand/mark.png">
+<style>
+:root{--bg:#032810;--accent:#ffa53d}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:radial-gradient(70% 55% at 50% 48%,#0f6a2a 0%,#053d17 45%,var(--bg) 100%);color:#fff;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;
+  display:flex;flex-direction:column;align-items:center;min-height:100svh;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+img{display:block}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:8px}
+
+.logo{padding:max(18px,env(safe-area-inset-top)) 0 0;flex:none}
+.logo img{height:38px;width:auto}
+
+.stage{position:relative;flex:1;width:100%;perspective:1600px;touch-action:pan-y;outline:none;overflow:hidden}
+html{overflow:hidden}
+.card{position:absolute;left:50%;top:50%;width:var(--w);height:var(--h);margin:calc(var(--h) / -2) 0 0 calc(var(--w) / -2);
+  border-radius:20px;overflow:hidden;cursor:pointer;will-change:transform;
+  transition:transform .4s cubic-bezier(.25,.8,.25,1),opacity .4s;
+  box-shadow:0 30px 70px -20px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.08)}
+.card img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.card .shade{position:absolute;inset:0;background:#021a0a;opacity:var(--dim,0);transition:opacity .4s}
+.card.cur{cursor:zoom-in}
+
+.bar{flex:none;display:flex;align-items:center;gap:14px;padding:0 16px max(22px,env(safe-area-inset-bottom))}
+.play{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.1);display:grid;place-items:center;flex:none}
+.play svg{width:16px;height:16px}
+.dots{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:520px}
+.dot{width:18px;height:5px;border-radius:5px;background:rgba(255,255,255,.2);position:relative;overflow:hidden}
+.dot.past{background:rgba(255,255,255,.5)}
+.dot i{position:absolute;inset:0;width:0;background:var(--accent)}
+.dot.on i{width:calc(var(--p,0) * 100%)}
+
+.arrow{position:fixed;top:50%;transform:translateY(-50%);width:54px;height:54px;border-radius:50%;background:rgba(3,40,16,.7);color:#fff;
+  border:1.5px solid rgba(255,255,255,.35);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:grid;place-items:center;z-index:200;
+  box-shadow:0 6px 20px rgba(0,0,0,.35);transition:background .2s,transform .15s}
+.arrow:hover{background:#fff;color:#053d17}
+.arrow:active{transform:translateY(-50%) scale(.92)}
+.arrow.l{left:max(24px,calc(50% - 560px))}.arrow.r{right:max(24px,calc(50% - 560px))}
+.arrow svg{width:22px;height:22px}
+
+.lb{position:fixed;inset:0;z-index:300;background:rgba(2,14,6,.95);display:none;align-items:center;justify-content:center;padding:16px}
+.lb.on{display:flex}
+.lb img{max-height:94svh;max-width:100%;border-radius:16px}
+
+@media(max-width:700px){.arrow{width:44px;height:44px}.arrow.l{left:10px}.arrow.r{right:10px}.arrow svg{width:18px;height:18px}.dot{width:10px}.logo img{height:32px}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head>
+<body>
+
+<div class="logo"><img src="brand/logo-white.png" alt="Sherov School"></div>
+
+<div class="stage" id="stage" tabindex="0" aria-roledescription="carousel" aria-label="IELTS natijalari"></div>
+
+<div class="bar">
+  <button class="play" id="play" aria-label="Pauza"></button>
+  <div class="dots" id="dots"></div>
+</div>
+
+<button class="arrow l" id="prev" aria-label="Oldingi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button class="arrow r" id="next" aria-label="Keyingi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true"><img id="lbi" alt=""></div>
+
+<script src="data.js"></script>
+<script>
+(() => {
+  const list = STUDENTS, N = list.length, SLIDE_MS = 4000;
+  const $ = (id) => document.getElementById(id);
+  const stage = $("stage"), dots = $("dots"), play = $("play"), lb = $("lb");
+  const PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+  const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  let cur = 0, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, hover = false, elapsed = 0, last = 0;
+
+  stage.innerHTML = list.map((s, i) =>
+    `<div class="card" data-i="${i}"><img src="${s.img}" alt="${s.full} — IELTS ${s.bandStr}" ${i < 4 || i > N - 3 ? "" : 'loading="lazy"'} draggable="false"><div class="shade"></div></div>`).join("");
+  const cards = [...stage.children];
+  dots.innerHTML = list.map((s, i) => `<button class="dot" data-i="${i}" aria-label="${i + 1}"><i></i></button>`).join("");
+
+  let gap = 0;
+  function size() {
+    const sh = stage.clientHeight, vw = innerWidth;
+    const h = Math.round(Math.min(sh - 24, (vw < 700 ? vw * 0.74 : vw * 0.3) * 16 / 9, 760));
+    const w = h * 9 / 16;
+    gap = vw < 700 ? w * 0.36 : w * 0.6;
+    stage.style.setProperty("--h", h + "px");
+    stage.style.setProperty("--w", w + "px");
+  }
+
+  function layout(instant) {
+    const side = innerWidth < 700 ? 2 : 4;
+    cards.forEach((c, i) => {
+      let d = i - cur;
+      if (d > N / 2) d -= N;
+      if (d < -N / 2) d += N;
+      const a = Math.abs(d);
+      if (instant) c.style.transition = "none";
+      const x = Math.sign(d) * (a ? gap + (a - 1) * gap * 0.6 : 0);
+      c.style.transform = `translateX(${x}px) translateZ(${-a * 170}px) rotateY(${d ? (d > 0 ? -40 : 40) : 0}deg)`;
+      c.style.zIndex = 100 - a;
+      c.style.opacity = a > side ? 0 : 1;
+      c.style.pointerEvents = a > side ? "none" : "auto";
+      c.style.setProperty("--dim", Math.min(a * 0.2, 0.75));
+      c.classList.toggle("cur", !d);
+      if (instant) { c.offsetWidth; c.style.transition = ""; }
+    });
+    [...dots.children].forEach((d, i) => { d.classList.toggle("on", i === cur); d.classList.toggle("past", i < cur); });
+    [1, 2].forEach((k) => (new Image().src = list[(cur + k) % N].img));
+  }
+
+  const go = (i) => { cur = ((i % N) + N) % N; elapsed = 0; layout(false); };
+  const setPlaying = (p) => { playing = p; play.innerHTML = p ? PAUSE : PLAY; play.setAttribute("aria-label", p ? "Pauza" : "Davom ettirish"); };
+
+  function tick(t) {
+    const dt = last ? t - last : 0; last = t;
+    if (playing && !hover && !lb.classList.contains("on") && !document.hidden) {
+      elapsed += dt;
+      if (elapsed >= SLIDE_MS) go(cur + 1);
+    }
+    dots.children[cur].style.setProperty("--p", Math.min(elapsed / SLIDE_MS, 1));
+    requestAnimationFrame(tick);
+  }
+
+  $("prev").onclick = () => go(cur - 1);
+  $("next").onclick = () => go(cur + 1);
+  play.onclick = () => setPlaying(!playing);
+  dots.onclick = (e) => { const d = e.target.closest(".dot"); if (d) go(+d.dataset.i); };
+
+  // Hover pause only for mouse
+  stage.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") hover = true; });
+  stage.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hover = false; });
+
+  // Swipe / drag / tap
+  let x0 = null, moved = false;
+  stage.addEventListener("pointerdown", (e) => { x0 = e.clientX; moved = false; });
+  addEventListener("pointermove", (e) => { if (x0 !== null && Math.abs(e.clientX - x0) > 8) moved = true; });
+  addEventListener("pointerup", (e) => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) go(cur + (dx < 0 ? 1 : -1));
+  });
+  stage.addEventListener("click", (e) => {
+    if (moved) return;
+    const c = e.target.closest(".card"); if (!c) return;
+    const i = +c.dataset.i;
+    if (i === cur) { $("lbi").src = list[cur].img; $("lbi").alt = c.querySelector("img").alt; lb.classList.add("on"); }
+    else go(i);
+  });
+  lb.onclick = () => lb.classList.remove("on");
+
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") lb.classList.remove("on");
+    if (e.key === "ArrowLeft") go(cur - 1);
+    if (e.key === "ArrowRight") go(cur + 1);
+    if (lb.classList.contains("on")) $("lbi").src = list[cur].img;
+  });
+
+  let rT; addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { size(); layout(true); }, 80); });
+
+  setPlaying(playing);
+  size(); layout(true);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
